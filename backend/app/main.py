@@ -126,14 +126,15 @@ def add_repo(req: RepoCreate, background: BackgroundTasks, user: User = Depends(
             f"You can index up to {settings.max_new_repos_per_user_per_day} new repositories per day.",
         )
     repo, should_ingest = store.get_or_create_repo(url, f"{owner}/{name}", user.id)
+    store.link_repo(user.id, repo["id"])             # add to THIS user's library (also when the index already existed)
     if should_ingest:
         background.add_task(ingest_repo, repo["id"], repo["url"])
     return _jsonable(repo)
 
 
 @app.get("/repos")
-def repos(_: User = Depends(current_user)):
-    return [_jsonable(r) for r in store.list_repos()]
+def repos(user: User = Depends(current_user)):
+    return [_jsonable(r) for r in store.list_repos(user.id)]
 
 
 @app.get("/repos/{repo_id}")
@@ -146,12 +147,13 @@ def repo_status(repo_id: UUID, _: User = Depends(current_user)):
 
 @app.delete("/repos/{repo_id}", status_code=204)
 def remove_repo(repo_id: UUID, user: User = Depends(current_user), _=Depends(rate_limit)):
-    """Remove an indexed repo (and its chunks, history and files). Only the user who added it may."""
+    """Remove a repo from the user's library. The shared index (chunks, history, files) is only
+    deleted once nobody has it in their library any more."""
     r = store.get_repo(repo_id)
     if not r:
         raise GuardrailViolation("not_found", "Repository not found.")
-    if settings.auth_required and str(r.get("created_by")) != str(user.id):
-        raise GuardrailViolation("forbidden", "Only the user who added this repository can remove it.")
+    if store.unlink_repo(user.id, repo_id) > 0:
+        return Response(status_code=204)               # other users still use this index; keep it
     try:
         with repository_lock(repo_id, timeout=2.0) as dest:     # fails (409) while it is being indexed
             store.delete_repo(repo_id)

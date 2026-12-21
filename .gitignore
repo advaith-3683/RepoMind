@@ -12,5 +12,6 @@ backend/app/evals/results/
 backend/app/evals/golden_set.json
 node_modules/
 .DS_Store
+.pytest_tmp/
 # Local Playwright MCP artifacts
 .playwright-mcp/

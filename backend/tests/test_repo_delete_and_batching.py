@@ -23,6 +23,7 @@ def test_delete_removes_row_and_files(repos_dir, monkeypatch):
     (repos_dir / str(RID) / "a.py").write_text("x = 1\n")
     deleted = []
     monkeypatch.setattr(store, "get_repo", lambda r: {"id": r, "created_by": None, "status": "ready"})
+    monkeypatch.setattr(store, "unlink_repo", lambda u, r: 0)
     monkeypatch.setattr(store, "delete_repo", lambda r: deleted.append(r) or True)
     res = client.delete(f"/repos/{RID}")
     assert res.status_code == 204 and deleted == [RID]
@@ -34,20 +35,17 @@ def test_delete_unknown_repo_is_404(monkeypatch):
     assert client.delete(f"/repos/{RID}").status_code == 404
 
 
-def test_delete_requires_owner_when_auth_is_on(repos_dir, monkeypatch):
-    monkeypatch.setattr(get_settings(), "auth_required", True)
-    monkeypatch.setattr(main, "current_user", main.current_user)
-    from app import auth
-    monkeypatch.setattr(auth, "verify_token", lambda t: auth.User("me", None, "me"))
+def test_delete_keeps_shared_index_while_other_users_have_it(repos_dir, monkeypatch):
     monkeypatch.setattr(store, "get_repo", lambda r: {"id": r, "created_by": "someone-else"})
+    monkeypatch.setattr(store, "unlink_repo", lambda u, r: 1)       # one other user still has it
     monkeypatch.setattr(store, "delete_repo", lambda r: pytest.fail("must not delete"))
-    res = client.delete(f"/repos/{RID}", headers={"Authorization": "Bearer " + "t" * 30})
-    assert res.status_code == 403 and res.json()["error"]["code"] == "forbidden"
+    assert client.delete(f"/repos/{RID}").status_code == 204
 
 
 def test_delete_is_blocked_while_indexing(repos_dir, monkeypatch):
     from app import repositories
     monkeypatch.setattr(store, "get_repo", lambda r: {"id": r, "created_by": None})
+    monkeypatch.setattr(store, "unlink_repo", lambda u, r: 0)
     monkeypatch.setattr(store, "delete_repo", lambda r: pytest.fail("must not delete"))
     with repositories.repository_lock(RID):      # simulates a running ingestion holding the lock
         import threading

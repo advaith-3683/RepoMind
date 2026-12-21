@@ -97,6 +97,15 @@ alter table feedback add column if not exists user_id uuid;
 -- SECURITY: Supabase exposes every table in `public` through its REST API using the public anon key.
 -- Turning RLS on with NO policies blocks all of that access. The backend connects with the database
 -- role from your connection string (which bypasses RLS) and enforces ownership in code (store.py).
+create table if not exists user_repos (
+  user_id  uuid not null,
+  repo_id  uuid not null references repos(id) on delete cascade,
+  added_at timestamptz not null default now(),
+  primary key (user_id, repo_id)
+);
+create index if not exists user_repos_repo_idx on user_repos (repo_id);
+
+alter table user_repos      enable row level security;
 alter table repos           enable row level security;
 alter table chunks          enable row level security;
 alter table queries         enable row level security;

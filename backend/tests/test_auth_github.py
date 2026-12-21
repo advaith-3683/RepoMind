@@ -347,5 +347,7 @@ def test_add_repo_quota_and_no_double_ingest(monkeypatch):
     monkeypatch.setattr(store, "get_repo_by_url", lambda u: {"id": "x"})       # already indexed: quota skipped
     monkeypatch.setattr(store, "get_or_create_repo",
                         lambda url, name, uid: ({"id": uuid.uuid4(), "url": url, "status": "ready"}, False))
+    linked = []
+    monkeypatch.setattr(store, "link_repo", lambda uid, rid: linked.append((uid, rid)))
     r = client.post("/repos", json={"url": "https://github.com/o/r"})
-    assert r.status_code == 202 and ingested == []
+    assert r.status_code == 202 and ingested == [] and len(linked) == 1     # linked to the user's library

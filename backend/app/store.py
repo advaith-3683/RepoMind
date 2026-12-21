@@ -51,9 +51,31 @@ def count_recent_repos(user_id) -> int:
         ).fetchone()["n"]
 
 
-def list_repos() -> list[dict]:
+def list_repos(user_id) -> list[dict]:
+    """Only the repos this user has added to their library."""
     with get_conn() as c:
-        return c.execute("SELECT * FROM repos ORDER BY created_at DESC LIMIT 100").fetchall()
+        return c.execute(
+            """SELECT r.* FROM repos r
+               JOIN user_repos ur ON ur.repo_id = r.id
+               WHERE ur.user_id = %s
+               ORDER BY ur.added_at DESC LIMIT 100""",
+            (user_id,),
+        ).fetchall()
+
+
+def link_repo(user_id, repo_id) -> None:
+    with get_conn() as c:
+        c.execute(
+            "INSERT INTO user_repos (user_id, repo_id) VALUES (%s, %s) ON CONFLICT DO NOTHING",
+            (user_id, repo_id),
+        )
+
+
+def unlink_repo(user_id, repo_id) -> int:
+    """Remove the repo from this user's library; returns how many users still have it."""
+    with get_conn() as c:
+        c.execute("DELETE FROM user_repos WHERE user_id = %s AND repo_id = %s", (user_id, repo_id))
+        return c.execute("SELECT count(*) AS n FROM user_repos WHERE repo_id = %s", (repo_id,)).fetchone()["n"]
 
 
 def delete_repo(repo_id) -> bool:
