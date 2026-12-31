@@ -65,5 +65,10 @@ class RateLimiter:
             while q and now - q[0] > self.window_s:
                 q.popleft()
             if len(q) >= self.limit:
-                raise GuardrailViolation("rate_limited", "Too many requests. Please slow down.")
+                wait = max(1, int(self.window_s - (now - q[0])) + 1)
+                raise GuardrailViolation(
+                    "rate_limited",
+                    f"You sent more than {self.limit} requests in a minute. Wait {wait} seconds and try again.",
+                    retry_after=wait,
+                )
             q.append(now)

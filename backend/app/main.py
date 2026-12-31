@@ -45,9 +45,15 @@ _STATUS_BY_CODE = {
 
 @app.exception_handler(GuardrailViolation)
 async def guardrail_handler(_: Request, exc: GuardrailViolation):
+    error = {"code": exc.code, "message": exc.message}
+    headers = {}
+    if exc.retry_after:
+        error["retry_after"] = exc.retry_after
+        headers["Retry-After"] = str(exc.retry_after)
     return JSONResponse(
         status_code=_STATUS_BY_CODE.get(exc.code, 400),
-        content={"error": {"code": exc.code, "message": exc.message}},
+        content={"error": error},
+        headers=headers,
     )
 
 
@@ -123,7 +129,8 @@ def add_repo(req: RepoCreate, background: BackgroundTasks, user: User = Depends(
             store.count_recent_repos(user.id) >= settings.max_new_repos_per_user_per_day:
         raise GuardrailViolation(
             "index_quota_exceeded",
-            f"You can index up to {settings.max_new_repos_per_user_per_day} new repositories per day.",
+            f"You have used your {settings.max_new_repos_per_user_per_day} new repositories for today. "
+            "Try again tomorrow, or ask questions about a repository you already indexed.",
         )
     repo, should_ingest = store.get_or_create_repo(url, f"{owner}/{name}", user.id)
     if should_ingest:

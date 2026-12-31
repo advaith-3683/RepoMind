@@ -110,6 +110,7 @@ def test_rate_limiter():
     with pytest.raises(GuardrailViolation) as e:
         rl.check("a")
     assert e.value.code == "rate_limited"
+    assert 1 <= e.value.retry_after <= 61 and "2 requests in a minute" in e.value.message
     rl.check("b")  # separate key
 
 

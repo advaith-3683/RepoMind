@@ -105,3 +105,16 @@ def test_rate_limit_returns_429(monkeypatch):
     body = {"url": "https://evil.com/a/b"}
     codes = [client.post("/repos", json=body).status_code for _ in range(3)]
     assert codes == [400, 400, 429]
+
+
+def test_rate_limit_429_says_how_long_to_wait(monkeypatch):
+    from app import main
+    from app.guardrails.budget import RateLimiter
+    monkeypatch.setattr(main, "limiter", RateLimiter(limit=1))
+    body = {"url": "https://evil.com/a/b"}
+    client.post("/repos", json=body)
+    r = client.post("/repos", json=body)
+    err = r.json()["error"]
+    assert r.status_code == 429 and err["code"] == "rate_limited"
+    assert err["retry_after"] >= 1 and r.headers["Retry-After"] == str(err["retry_after"])
+    assert "more than 1 requests in a minute" in err["message"]
