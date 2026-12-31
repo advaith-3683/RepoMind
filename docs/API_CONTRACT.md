@@ -20,7 +20,7 @@ FastAPI validation failures (bad UUID, wrong types) return `422` with FastAPI's 
 | 403 | `forbidden` (not the owner of that repo), `github_no_permission` (no write access / repo or file not found for this user), `github_auth` (GitHub rejected the token: sign in again) |
 | 404 | `not_found` |
 | 409 | `repo_not_ready`, `invalid_transition`, `publish_not_ready` (approve first), `publish_in_progress`, `github_conflict` (file changed on GitHub / edit no longer applies / nothing to change) |
-| 429 | `rate_limited` (per user; provider quota problems surface as an SSE `error`/`needs_clarification`, not HTTP 429), `index_quota_exceeded` (new repos per user per day) |
+| 429 | `rate_limited` (per user, 20 requests/minute; the body has `error.retry_after` in seconds and the response has a `Retry-After` header; provider quota problems surface as an SSE `error`/`needs_clarification`, not HTTP 429), `index_quota_exceeded` (new repos per user per day; no retry hint, try tomorrow) |
 | 502 | `github_error` (GitHub unreachable, unexpected response, or indexed repository snapshot unavailable) |
 | 503 | `auth_unavailable`, `auth_not_configured` |
 
@@ -113,4 +113,4 @@ Body `{ "query_id":"uuid", "rating": 1 | -1, "correction": "optional string <=20
 ## Rate limiting
 20 requests/minute per signed-in user (per IP when auth is off) on mutating endpoints (`/repos` POST, `/ask`, decision, feedback). On `429`, show the message and disable the submit button for ~10s.
 
-SSE `error` events carry `code`, `message` and an optional `detail` (debug text). Codes from the model provider: `rate_limited` (provider quota/TPM hit: ask again in a minute) and `llm_unavailable`; anything unexpected is `internal`. Show `message`; show `detail` only in the trace/debug panel.
+SSE `error` events carry `code`, `message` and an optional `detail` (debug text). Codes from the model provider: `rate_limited` (provider quota/TPM hit; `message` says whether it is a per-minute limit or the free quota being used up, and an optional `retry_after` in seconds says when to ask again) and `llm_unavailable` (provider outage, not the user's fault); anything unexpected is `internal`. Show `message`; show `detail` only in the trace/debug panel.

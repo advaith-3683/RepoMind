@@ -1,5 +1,6 @@
 """Wires agent + retrieval + persistence together for one /ask request."""
 import logging
+import re
 from typing import Iterator
 
 from . import store
@@ -20,6 +21,24 @@ from .repositories import repository_snapshot
 from .guardrails.errors import GuardrailViolation
 
 log = logging.getLogger(__name__)
+
+_QUOTA_WAIT_S = 120   # a provider "retry-after" longer than this means the free quota is used up, not a per-minute limit
+
+
+def llm_limit_info(e: Exception) -> tuple[str, int | None]:
+    """User-facing text (and retry seconds, when known) for a model rate-limit/size error, saying which limit was hit."""
+    if getattr(e, "status", None) == 413:
+        return ("Your question plus the code it needs is larger than the model accepts in one request. "
+                "Ask a narrower question or name a file.", None)
+    m = re.search(r"retry-after (\d+)s", str(e))
+    wait = int(m.group(1)) if m else None
+    if wait is not None and wait > _QUOTA_WAIT_S:
+        return ("The answer model's free usage quota is used up for now "
+                f"(it resets in about {max(1, round(wait / 60))} minutes). Try again later.", wait)
+    if wait is not None:
+        return (f"The answer model is rate-limited for the next {wait} seconds. Wait and ask again.", wait)
+    return ("The answer model is rate-limited right now (provider limit, not yours). Wait a minute and ask again.", 60)
+
 
 _embedder = None
 
@@ -100,10 +119,14 @@ def stream_answer(repo: dict, question: str, mode: str | None = None, user_id: s
         status = "error"
         limited = is_rate_limit(e) or e.status in (413, 429)
         log.warning("llm_error mode=%s status=%s detail=%s", mode, e.status, str(e)[:300])
-        yield emit({"type": "error", "code": "rate_limited" if limited else "llm_unavailable",
-                    "message": ("The language model is rate-limited right now. Wait a minute and ask again."
-                                if limited else "The language model is unavailable right now. Try again shortly."),
-                    "detail": str(e)[:200]})
+        text, retry_after = llm_limit_info(e) if limited else (
+            "The answer model's provider is not responding right now (not a limit on your side). "
+            "Try again in a minute.", None)
+        ev = {"type": "error", "code": "rate_limited" if limited else "llm_unavailable",
+              "message": text, "detail": str(e)[:200]}
+        if retry_after:
+            ev["retry_after"] = retry_after
+        yield emit(ev)
     except Exception as e:  # noqa: BLE001
         status = "error"
         yield emit({"type": "error", "code": "internal", "message": "Something went wrong answering that.",
